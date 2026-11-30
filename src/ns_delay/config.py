@@ -18,6 +18,9 @@ class _Frozen(BaseModel):
 
 class TargetConfig(_Frozen):
     delay_threshold_minutes: int = Field(gt=0)
+    # Upper bound catches typos: at 60 min most trains haven't started yet (EDA 5.3), and 3 hours
+    # is far past any useful horizon.
+    prediction_offset_minutes: int = Field(gt=0, le=180)
 
 
 class SplitConfig(_Frozen):

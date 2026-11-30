@@ -8,7 +8,7 @@ is planned to leave.
 | | Choice | Why |
 |---|---|---|
 | **Target** | Departure delay ≥ 5 min, **given that the train runs** | Cancellations are excluded: the archive doesn't record when a cancellation became known, and announced ones (strikes, planned works) already show in the live API. |
-| **Prediction time** | 30 min before the planned departure | Enough time to act on it. Every feature must be known at that moment. |
+| **Prediction time** | 30 min before the planned departure ([`config.toml`](src/ns_delay/config.toml)) | Enough time to act on it. Every feature must be known at that moment. |
 | **Scope** | 20 stations ([`config.toml`](src/ns_delay/config.toml)), domestic passenger trains | Trips that stop abroad are excluded (22.8% late vs 4.9% domestic, delay caused outside the Dutch network). So are replacement buses (their delay isn't measured). |
 | **Split** | Train 2024-01 to 2025-06, validate 2025 H2, test 2026-01 to 2026-10 | Time-based: bad days come in runs, so a random split would leak. |
 | **Metrics** | PR-AUC, Brier score, calibration | 4.9% positives; the predicted probabilities are shown to users, so they must be calibrated. |

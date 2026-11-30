@@ -4,6 +4,9 @@
 [target]
 # A departure is "late" if its departure delay is at least this many minutes.
 delay_threshold_minutes = 5
+# Predict this many minutes before the planned departure: every feature must be known at
+# `planned departure - offset`. Why 30: notebooks/02_eda.ipynb, section 5.3.
+prediction_offset_minutes = 30
 
 [split]
 # Half-open periods: each period runs from its start date up to (not including) the next one.

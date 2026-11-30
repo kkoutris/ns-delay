@@ -14,6 +14,7 @@ STATIONS_CSV = Path(__file__).parent / "fixtures" / "stations-2023-09-nl.csv"
 VALID_TOML = """
 [target]
 delay_threshold_minutes = 5
+prediction_offset_minutes = 30
 
 [split]
 train_start = 2024-01-01
@@ -46,6 +47,7 @@ def test_shipped_config_loads() -> None:
     config = get_config()
     assert len(config.scope.stations) == 20
     assert config.target.delay_threshold_minutes == 5
+    assert config.target.prediction_offset_minutes == 30
 
 
 def test_every_station_exists_in_stations_file() -> None:
@@ -100,6 +102,27 @@ def test_threshold_must_be_positive(write_config) -> None:
     zero = VALID_TOML.replace("delay_threshold_minutes = 5", "delay_threshold_minutes = 0")
     with pytest.raises(ValidationError, match="greater than 0"):
         load_config(write_config(zero))
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        pytest.param("0", "greater than 0", id="zero"),
+        pytest.param("181", "less than or equal to 180", id="above-max"),
+    ],
+)
+def test_prediction_offset_out_of_range_is_rejected(write_config, value: str, message: str) -> None:
+    bad = VALID_TOML.replace(
+        "prediction_offset_minutes = 30", f"prediction_offset_minutes = {value}"
+    )
+    with pytest.raises(ValidationError, match=message):
+        load_config(write_config(bad))
+
+
+def test_prediction_offset_is_required(write_config) -> None:
+    missing = VALID_TOML.replace("prediction_offset_minutes = 30\n", "")
+    with pytest.raises(ValidationError, match="prediction_offset_minutes"):
+        load_config(write_config(missing))
 
 
 def test_config_is_frozen() -> None:
