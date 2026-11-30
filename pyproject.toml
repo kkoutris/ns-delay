@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "duckdb>=2.0.0",
     "httpx>=0.28.1",
+    "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.3",
     "python-dotenv>=1.2.4",
 ]
@@ -36,4 +37,9 @@ select = ["E", "W", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+# -m "not integration": the default run needs no services. `pytest -m integration` overrides it
+# (the last -m wins). --strict-markers: a misspelled marker is an error, not a silent no-op.
+addopts = "-ra --strict-markers -m 'not integration'"
+markers = [
+    "integration: needs running services (docker compose up -d); run with `make test-integration`",
+]

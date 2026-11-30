@@ -1,8 +1,9 @@
 .DEFAULT_GOAL := help
-.PHONY: help install lint format test check hooks clean download process
+.PHONY: help install lint format test test-integration check hooks clean download process \
+	db-up db-down db-shell
 
 help:  ## Show available commands
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
 install:  ## Create .venv, install package + dev deps, install git hooks
 	uv sync
@@ -16,8 +17,11 @@ format:  ## Auto-fix lint issues and format code
 	uv run ruff check --fix .
 	uv run ruff format .
 
-test:  ## Run the test suite
+test:  ## Run the fast tests (no services needed)
 	uv run pytest
+
+test-integration:  ## Run the tests that need services (start them first: make db-up)
+	uv run pytest -m integration
 
 check:  ## Run every pre-commit hook on every file
 	uv run pre-commit run --all-files
@@ -27,6 +31,15 @@ download:  ## Download Rijden de Treinen monthly services into data/raw (skips e
 
 process:  ## Convert raw monthly CSVs in data/raw to Parquet in data/processed (overwrites)
 	uv run python -m ns_delay.process
+
+db-up:  ## Start Postgres in Docker and wait until it is healthy
+	docker compose up -d --wait
+
+db-down:  ## Stop and remove the Postgres container (the data volume is kept)
+	docker compose down
+
+db-shell:  ## Open psql inside the Postgres container
+	docker compose exec postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
 clean:  ## Remove caches
 	rm -rf .ruff_cache .pytest_cache
