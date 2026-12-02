@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 .PHONY: help install lint format test test-integration check hooks clean download process \
-	db-up db-down db-shell
+	db-up db-init db-down db-shell
 
 help:  ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -34,6 +34,9 @@ process:  ## Convert raw monthly CSVs in data/raw to Parquet in data/processed (
 
 db-up:  ## Start Postgres in Docker and wait until it is healthy
 	docker compose up -d --wait
+
+db-init:  ## Create the database tables (safe to re-run; needs make db-up)
+	uv run python -m ns_delay.db
 
 db-down:  ## Stop and remove the Postgres container (the data volume is kept)
 	docker compose down

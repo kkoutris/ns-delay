@@ -38,6 +38,7 @@ Postgres 17 runs in Docker ([`docker-compose.yml`](docker-compose.yml)); its dat
 
 ```bash
 make db-up              # start Postgres and wait until it is healthy
+make db-init            # create the tables (safe to re-run)
 make test-integration   # run the tests that need the database
 make db-shell           # open psql
 make db-down            # stop it (data is kept; `docker compose down -v` deletes it)
@@ -50,6 +51,37 @@ The notebooks also need
 [`stations-2023-09-nl.csv`](https://opendata.rijdendetreinen.nl/public/stations/stations-2023-09-nl.csv)
 in `data/raw/`. For the live NS API, copy `.env.example` to `.env` and add a key from
 [apiportal.ns.nl](https://apiportal.ns.nl/).
+
+## Live data model
+
+The poller stores NS live departures in Postgres
+([`001_live_departures.sql`](src/ns_delay/sql/001_live_departures.sql)):
+
+| Table / view | One row per | Notes |
+|---|---|---|
+| `poll_requests` | HTTP request to the NS API, failed ones too | Raw response kept as `jsonb`; parse status filled in afterwards |
+| `live_departure_snapshots` | departure per poll | Append-only. Key: station, planned departure, train number, `observed_at` |
+| `live_departures_latest` | departure (view) | Newest snapshot of each departure, plus `delay_minutes` |
+
+Design choices:
+
+1. **Keep every snapshot, never overwrite.** Polled history can't be fetched again, and
+   point-in-time questions ("what was known 30 minutes before departure?") need it. The current
+   state is a view on top.
+2. **Key built from API fields only.** The archive's `service_date` isn't in the live API and
+   can't be derived from the clock: between 02:00 and 04:00 a departure can belong to either day.
+3. **`observed_at` is when the response arrived**, never an earlier time such as the scheduler's
+   run time. An earlier label would let a query see data before it existed (leakage).
+4. **Store raw facts, be lenient with NS's values.** Plain `text` and nullable columns, so a new
+   value from NS never makes inserts fail; the data-quality checks are strict instead. Derived
+   values (the delay) are computed in the view, not stored.
+5. **Raw response first, then parse.** A parser bug never loses data: fix it and parse again.
+6. **One row per HTTP attempt.** Observations are never updated; only the parse-status columns
+   (our own processing state) are.
+
+At this volume (~230k snapshots and ~6k raw responses a day, roughly 2–3 GB a month) a single
+Postgres is enough. To keep it small long-term: export old raw payloads to compressed files and
+set `payload` to `NULL`, which keeps the request metadata and the foreign keys intact.
 
 ## Data
 

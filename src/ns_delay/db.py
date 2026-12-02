@@ -1,13 +1,21 @@
-"""Postgres connection: settings from the environment (.env), and a connect() helper."""
+"""Postgres: connection settings from the environment (.env), connect(), and the schema.
 
+Run `python -m ns_delay.db` (or `make db-init`) to create the tables.
+"""
+
+import logging
 import os
 from collections.abc import Mapping
+from importlib import resources
+from importlib.resources.abc import Traversable
 
 import psycopg
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 CONNECT_TIMEOUT_SECONDS = 5
+
+logger = logging.getLogger(__name__)
 
 
 class DbSettings(BaseModel):
@@ -68,3 +76,46 @@ def connect(settings: DbSettings | None = None) -> psycopg.Connection:
         dbname=s.dbname,
         connect_timeout=CONNECT_TIMEOUT_SECONDS,
     )
+
+
+def schema_files() -> list[Traversable]:
+    """The SQL files in ns_delay/sql, in the order they must run (by their number prefix)."""
+    sql_dir = resources.files("ns_delay") / "sql"
+    return sorted(
+        (f for f in sql_dir.iterdir() if f.name.endswith(".sql")),
+        key=lambda f: f.name,
+    )
+
+
+def init_schema(conn: psycopg.Connection) -> list[str]:
+    """Run every schema file on this connection and return their names.
+
+    Every statement in the files is idempotent, so this is safe to run again. It doesn't
+    commit: the caller decides (connect()'s `with` block commits on success). Postgres DDL is
+    transactional, so if one file fails, none of them take effect.
+    """
+    applied = []
+    for sql_file in schema_files():
+        # No parameters, so psycopg sends the whole file at once and Postgres runs every
+        # statement in it.
+        conn.execute(sql_file.read_text(encoding="utf-8"))
+        applied.append(sql_file.name)
+    return applied
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    settings = get_db_settings()
+    with connect(settings) as conn:
+        applied = init_schema(conn)
+    logger.info(
+        "Schema applied to %s@%s:%s: %s",
+        settings.dbname,
+        settings.host,
+        settings.port,
+        ", ".join(applied),
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from ns_delay.db import DbSettings
+from ns_delay.db import DbSettings, schema_files
 
 FULL_ENV = {
     "POSTGRES_HOST": "postgres",
@@ -53,3 +53,10 @@ def test_password_is_hidden_when_printed() -> None:
     settings = DbSettings.from_env(FULL_ENV)
     assert "secret" not in repr(settings)
     assert "secret" not in str(settings)
+
+
+def test_schema_files_are_found_in_numbered_order() -> None:
+    names = [f.name for f in schema_files()]
+    assert names, "no .sql files in src/ns_delay/sql"
+    assert names == sorted(names)
+    assert all(name[:3].isdigit() for name in names), f"need a 3-digit prefix: {names}"
