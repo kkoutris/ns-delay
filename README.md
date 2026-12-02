@@ -31,20 +31,26 @@ make download           # download the monthly train archive (~1 GB)
 make process            # convert it to Parquet in data/processed/
 ```
 
-### Database
+### Database and Airflow
 
-Postgres 17 runs in Docker ([`docker-compose.yml`](docker-compose.yml)); its data lives in the
-`ns-delay_pgdata` volume, so it survives restarts.
+Postgres 17 and Airflow 3.4 run in Docker ([`docker-compose.yml`](docker-compose.yml)). Airflow
+(LocalExecutor) keeps its own state in a separate `airflow` database on the same server, and
+imports the `ns_delay` package from [`src/`](src/) (image: [`docker/airflow.Dockerfile`](docker/airflow.Dockerfile)).
+Data lives in Docker volumes, so it survives restarts. Docker needs about 4–5 GB of memory.
 
 ```bash
-make db-up              # start Postgres and wait until it is healthy
-make db-init            # create the tables (safe to re-run)
+make up                 # start Postgres + Airflow (UI: http://localhost:8080), wait until healthy
+make db-init            # create our tables (safe to re-run)
 make poll               # poll the NS API once for the 20 stations (needs NS_API_KEY)
 make poll-loop          # poll every 5 minutes until Ctrl-C
 make test-integration   # run the tests that need the database
 make db-shell           # open psql
-make db-down            # stop it (data is kept; `docker compose down -v` deletes it)
+make airflow-logs       # follow the Airflow logs
+make down               # stop everything (data is kept; `docker compose down -v` deletes it)
 ```
+
+`make db-up` starts Postgres alone, when Airflow isn't needed. The Airflow secrets in `.env`
+(`AIRFLOW_FERNET_KEY`, `AIRFLOW_JWT_SECRET`) are generated once; see `.env.example`.
 
 If port 5432 is already in use on your machine (e.g. by a local Postgres install), set
 `POSTGRES_PORT` in `.env` to a free port such as 5433.

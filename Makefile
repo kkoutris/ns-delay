@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 .PHONY: help install lint format test test-integration check hooks clean download process \
-	db-up db-init db-down db-shell poll poll-loop airflow-db
+	up down db-up db-init db-shell poll poll-loop airflow-db airflow-build airflow-logs
 
 help:  ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -32,8 +32,14 @@ download:  ## Download Rijden de Treinen monthly services into data/raw (skips e
 process:  ## Convert raw monthly CSVs in data/raw to Parquet in data/processed (overwrites)
 	uv run python -m ns_delay.process
 
-db-up:  ## Start Postgres in Docker and wait until it is healthy
+up:  ## Start everything (Postgres + Airflow, UI at http://localhost:8080) and wait until healthy
 	docker compose up -d --wait
+
+down:  ## Stop and remove all containers (data and logs in the volumes are kept)
+	docker compose down
+
+db-up:  ## Start only Postgres and wait until it is healthy
+	docker compose up -d --wait postgres
 
 db-init:  ## Create the database tables (safe to re-run; needs make db-up)
 	uv run python -m ns_delay.db
@@ -47,8 +53,11 @@ poll:  ## Poll NS live departures for the configured stations once (needs make d
 poll-loop:  ## Poll every 5 minutes until Ctrl-C (until Airflow takes over)
 	uv run python -m ns_delay.poll --loop
 
-db-down:  ## Stop and remove the Postgres container (the data volume is kept)
-	docker compose down
+airflow-build:  ## Rebuild the Airflow image (after changing dependencies or the Dockerfile)
+	docker compose build
+
+airflow-logs:  ## Follow the Airflow logs (Ctrl-C to stop following)
+	docker compose logs -f airflow-api-server airflow-scheduler airflow-dag-processor
 
 db-shell:  ## Open psql inside the Postgres container
 	docker compose exec postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'

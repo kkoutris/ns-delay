@@ -1,5 +1,45 @@
-# Local infrastructure. Start with `docker compose up -d`, stop with `docker compose down`.
+# Local infrastructure: Postgres, and Airflow on top of it.
+#   docker compose up -d      start everything (make up)
+#   docker compose down       stop everything; data in the volumes is kept (make down)
 # Values come from .env (git-ignored); see .env.example for the list.
+
+# --- Settings shared by every Airflow container (a YAML anchor, reused below with <<:) -------
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: docker/airflow.Dockerfile
+  image: ns-delay-airflow:3.4.0  # built once, used by all Airflow services
+  environment: &airflow-common-env
+    # Airflow itself. Every AIRFLOW__<SECTION>__<KEY> variable overrides one airflow.cfg setting.
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor  # tasks run as processes inside the scheduler
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://${AIRFLOW_DB_USER:-airflow}:${AIRFLOW_DB_PASSWORD:?set AIRFLOW_DB_PASSWORD in .env}@postgres:5432/${AIRFLOW_DB_NAME:-airflow}
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?set AIRFLOW_FERNET_KEY in .env}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?set AIRFLOW_JWT_SECRET in .env}
+    # Running tasks report their state to the API server over HTTP (Airflow 3).
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api-server:8080/execution/
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"  # a new DAG runs only after you unpause it
+    # Local development only: no login, everyone is admin. The UI is bound to 127.0.0.1 below;
+    # a deployment needs a real auth manager.
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+
+    # Our code (ns_delay) running inside tasks. Compose only uses .env to fill in ${...}: a
+    # container sees only the variables listed here. Inside the Docker network Postgres is
+    # `postgres:5432`, not localhost:5433 as from your Mac.
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    POSTGRES_USER: ${POSTGRES_USER}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    POSTGRES_DB: ${POSTGRES_DB}
+    NS_API_KEY: ${NS_API_KEY:-}  # optional here: a missing key fails the poll task, not startup
+  volumes:
+    - ./dags:/opt/airflow/dags:ro
+    - ./src:/opt/ns-delay/src:ro  # live code: edits apply without rebuilding the image
+    - airflow-logs:/opt/airflow/logs  # task logs: written by the scheduler, shown by the UI
+  depends_on: &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
 
 services:
   postgres:
@@ -21,5 +61,70 @@ services:
       retries: 5
       start_period: 10s
 
+  # --- One-off setup: run, finish, exit. The long-running services wait for them. ------------
+
+  # Airflow's database and user (ns_delay.airflow_db; idempotent, same as `make airflow-db`).
+  airflow-db-setup:
+    <<: *airflow-common
+    command: ["python", "-m", "ns_delay.airflow_db"]
+    environment:
+      <<: *airflow-common-env
+      AIRFLOW_DB_USER: ${AIRFLOW_DB_USER:-airflow}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+      AIRFLOW_DB_NAME: ${AIRFLOW_DB_NAME:-airflow}
+
+  # Create or upgrade Airflow's own tables (idempotent).
+  airflow-init:
+    <<: *airflow-common
+    command: ["db", "migrate"]  # the image's entrypoint turns this into `airflow db migrate`
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-db-setup:
+        condition: service_completed_successfully
+
+  # --- Long-running services ------------------------------------------------------------------
+
+  airflow-api-server:  # web UI + REST API + the execution API that tasks talk to
+    <<: *airflow-common
+    command: ["api-server"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"  # reachable from this Mac only
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on: &after-init
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:  # decides when tasks run, and runs them (LocalExecutor)
+    <<: *airflow-common
+    command: ["scheduler"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on: *after-init
+
+  airflow-dag-processor:  # reads the files in dags/ and stores the DAG definitions
+    <<: *airflow-common
+    command: ["dag-processor"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on: *after-init
+
 volumes:
   pgdata:
+  airflow-logs:
