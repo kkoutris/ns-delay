@@ -1,0 +1,12 @@
+# Everything Docker must NOT send to the build. The build context is the whole repo, so without
+# this file `docker build` would upload data/ (GBs) and could copy secrets into an image.
+.env
+.env.*
+!.env.example
+.git
+.venv
+data
+notebooks
+**/__pycache__
+.pytest_cache
+.ruff_cache

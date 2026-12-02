@@ -7,11 +7,13 @@ authors = [
     { name = "kkoutris", email = "kkoutris4@gmail.com" }
 ]
 requires-python = ">=3.12"
+# Lower bounds are the oldest versions the code needs, not today's versions: the package also
+# runs inside the Airflow image, which pins its own versions (docker/airflow.Dockerfile).
 dependencies = [
     "duckdb>=2.0.0",
     "httpx>=0.28.1",
-    "psycopg[binary]>=3.3.9",
-    "pydantic>=2.14.3",
+    "psycopg[binary]>=3.2",     # transaction(force_rollback=...), executemany rowcount
+    "pydantic>=2.11",           # ConfigDict(validate_by_name=...)
     "python-dotenv>=1.2.4",
 ]
 
