@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 .PHONY: help install lint format test test-integration check hooks clean download process \
-	db-up db-init db-down db-shell
+	db-up db-init db-down db-shell poll poll-loop airflow-db
 
 help:  ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -37,6 +37,15 @@ db-up:  ## Start Postgres in Docker and wait until it is healthy
 
 db-init:  ## Create the database tables (safe to re-run; needs make db-up)
 	uv run python -m ns_delay.db
+
+airflow-db:  ## Create Airflow's database and user in Postgres (safe to re-run; needs make db-up)
+	uv run python -m ns_delay.airflow_db
+
+poll:  ## Poll NS live departures for the configured stations once (needs make db-init)
+	uv run python -m ns_delay.poll
+
+poll-loop:  ## Poll every 5 minutes until Ctrl-C (until Airflow takes over)
+	uv run python -m ns_delay.poll --loop
 
 db-down:  ## Stop and remove the Postgres container (the data volume is kept)
 	docker compose down

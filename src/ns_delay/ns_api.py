@@ -33,11 +33,30 @@ class Departure(BaseModel):
     planned_track: str | None = Field(default=None, validation_alias="plannedTrack")
     actual_track: str | None = Field(default=None, validation_alias="actualTrack")
     cancelled: bool = False
+    # Needed to apply the training scope at serving time (operator, service type, buses).
+    operator_code: str = Field(validation_alias=AliasPath("product", "operatorCode"))
+    category_name: str | None = Field(
+        default=None, validation_alias=AliasPath("product", "longCategoryName")
+    )
+    product_type: str | None = Field(default=None, validation_alias=AliasPath("product", "type"))
+    departure_status: str | None = Field(default=None, validation_alias="departureStatus")
+    # UIC codes of the major intermediate stops (not every stop, and not the destination).
+    route_uic: tuple[str, ...] = Field(default=(), validation_alias="routeStations")
+    # Free-text notices, e.g. {"message": "Rijdt niet door een defecte trein", "style": "WARNING"}.
+    messages: tuple[dict[str, Any], ...] = ()
 
     @field_validator("station")
     @classmethod
     def _uppercase_station(cls, value: str) -> str:
         return value.strip().upper()
+
+    @field_validator("route_uic", mode="before")
+    @classmethod
+    def _route_to_uic_codes(cls, value: Any) -> Any:
+        """The API sends [{"uicCode": "8400057", "mediumName": "Amstel"}, ...]; keep the codes."""
+        if isinstance(value, list):
+            return [stop["uicCode"] if isinstance(stop, dict) else stop for stop in value]
+        return value
 
     @computed_field
     @property
@@ -83,6 +102,23 @@ def _get_api_key() -> str:
     return api_key
 
 
+def request_departures(station: str) -> httpx.Response:
+    """Send the departures request and return the response as-is, whatever its status code.
+
+    For callers that want to keep error responses too (the poller stores every response).
+
+    Raises:
+        MissingApiKeyError: if NS_API_KEY is not configured.
+        httpx.RequestError: on network problems or timeouts (no response at all).
+    """
+    return httpx.get(
+        BASE_URL,
+        params={"station": station},
+        headers={"Ocp-Apim-Subscription-Key": _get_api_key()},
+        timeout=TIMEOUT_SECONDS,
+    )
+
+
 def fetch_departures(station: str) -> dict[str, Any]:
     """Fetch live departures for a station code (e.g. 'ASD') as raw JSON.
 
@@ -91,11 +127,6 @@ def fetch_departures(station: str) -> dict[str, Any]:
         httpx.HTTPStatusError: on a 4xx/5xx response (e.g. 404 for an unknown station).
         httpx.RequestError: on network problems or timeouts.
     """
-    response = httpx.get(
-        BASE_URL,
-        params={"station": station},
-        headers={"Ocp-Apim-Subscription-Key": _get_api_key()},
-        timeout=TIMEOUT_SECONDS,
-    )
+    response = request_departures(station)
     response.raise_for_status()
     return response.json()

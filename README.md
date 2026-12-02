@@ -39,6 +39,8 @@ Postgres 17 runs in Docker ([`docker-compose.yml`](docker-compose.yml)); its dat
 ```bash
 make db-up              # start Postgres and wait until it is healthy
 make db-init            # create the tables (safe to re-run)
+make poll               # poll the NS API once for the 20 stations (needs NS_API_KEY)
+make poll-loop          # poll every 5 minutes until Ctrl-C
 make test-integration   # run the tests that need the database
 make db-shell           # open psql
 make db-down            # stop it (data is kept; `docker compose down -v` deletes it)

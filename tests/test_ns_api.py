@@ -39,6 +39,7 @@ def make_departure(**overrides: Any) -> Departure:
         "category": "IC",
         "direction": "Nijmegen",
         "planned_departure": PLANNED,
+        "operator_code": "NS",
     }
     return Departure(**(fields | overrides))
 
@@ -69,6 +70,31 @@ def test_station_code_is_uppercased(asd_departures: list[Departure]) -> None:
 
 def test_times_are_timezone_aware(asd_departures: list[Departure]) -> None:
     assert all(d.planned_departure.utcoffset() is not None for d in asd_departures)
+
+
+def test_first_departure_has_scope_fields(asd_departures: list[Departure]) -> None:
+    first = asd_departures[0]
+    assert first.operator_code == "NS"
+    assert first.category_name == "Intercity"
+    assert first.product_type == "TRAIN"
+    assert first.departure_status == "UNKNOWN"
+
+
+def test_route_is_reduced_to_uic_codes(asd_departures: list[Departure]) -> None:
+    # Amstel, Utrecht C., Ede-Wageningen, Arnhem C.
+    assert asd_departures[0].route_uic == ("8400057", "8400621", "8400200", "8400071")
+
+
+def test_international_train_is_recognisable(asd_departures: list[Departure]) -> None:
+    eurostar = [d for d in asd_departures if d.category == "EST"]
+    assert len(eurostar) == 1
+    assert eurostar[0].operator_code == "NS Int"
+
+
+def test_messages_are_kept(asd_departures: list[Departure]) -> None:
+    messages = [m for d in asd_departures for m in d.messages]
+    assert len(messages) == 7
+    assert all({"message", "style"} <= m.keys() for m in messages)
 
 
 def test_parse_does_not_modify_payload(asd_payload: dict[str, Any]) -> None:

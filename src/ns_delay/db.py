@@ -57,11 +57,15 @@ def get_db_settings() -> DbSettings:
     return DbSettings.from_env(os.environ)
 
 
-def connect(settings: DbSettings | None = None) -> psycopg.Connection:
+def connect(settings: DbSettings | None = None, autocommit: bool = False) -> psycopg.Connection:
     """Open a new connection. Use it as a context manager so it is always closed:
 
         with connect() as conn:
             conn.execute("SELECT 1")
+
+    autocommit=True: every statement commits on its own, except inside a
+    `with conn.transaction():` block, which commits (or rolls back) as one unit. Code that
+    manages its own transactions, like the poller, uses this.
 
     Raises:
         pydantic.ValidationError: if the settings are incomplete (see DbSettings.from_env).
@@ -75,6 +79,7 @@ def connect(settings: DbSettings | None = None) -> psycopg.Connection:
         password=s.password.get_secret_value(),
         dbname=s.dbname,
         connect_timeout=CONNECT_TIMEOUT_SECONDS,
+        autocommit=autocommit,
     )
 
 
